@@ -1,0 +1,5 @@
+public/config.js
+.DS_Store
+node_modules/
+*.json.bak
+yadgar-backup-*.json
