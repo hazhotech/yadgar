@@ -1,5 +1,5 @@
 // Yadgar — offline cache. Bump VERSION on every deploy.
-const VERSION = 'yadgar-v2';
+const VERSION = 'yadgar-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 
