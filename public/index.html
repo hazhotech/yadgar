@@ -578,12 +578,15 @@ function showDoc(d,o={}){modal({title:d.title,wide:1,body:`<div class="docwrap" 
 function modal(o){const ov=document.createElement('div');ov.className='ov';
  ov.innerHTML=`<form class="md ${o.wide?'wide':''}" novalidate autocomplete="off"><div class="mh"><h2>${o.title}</h2><button type="button" data-x>${ic('x')}</button></div><div class="mb">${o.body}</div><div class="mf">${o.save?`<button class="btn pri" type="submit">${ic('check')}${o.saveLabel||'پاشەکەوت'}</button>`:''}${(o.extra||[]).map((e,i)=>`<button type="button" class="btn ${e.cls||''}" data-e="${i}">${e.icon?ic(e.icon):''}${e.label}</button>`).join('')}<button type="button" class="btn" data-x>${o.save?'پاشگەزبوونەوە':'داخستن'}</button></div></form>`;
  document.body.appendChild(ov);const f=ov.querySelector('form'),close=()=>ov.remove();
- ov.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);
- ov.addEventListener('mousedown',e=>{if(e.target===ov)close()});
+ const snap=()=>JSON.stringify([...new FormData(f)].map(([k,v])=>[k,typeof v==='string'?v.trim():'']));let initial='';
+ const tryClose=async()=>{if(o.save&&snap()!==initial&&!await ask('ئەوەی نووسیوتە پاشەکەوت نەکراوە. دایبخەیت؟','بەڵێ، دایبخە'))return;close()};ov._try=tryClose;
+ ov.querySelectorAll('[data-x]').forEach(b=>b.onclick=tryClose);
+ ov.addEventListener('mousedown',e=>{if(e.target===ov&&!o.save)close()});
  const data=()=>{const d={};new FormData(f).forEach((v,k)=>d[k]=typeof v==='string'?v.trim():v);return d};
  f.onsubmit=async e=>{e.preventDefault();if(!o.save)return;const r=await o.save(data(),f);if(r!==false&&r!==null)close()};
  (o.extra||[]).forEach((x,i)=>f.querySelector(`[data-e="${i}"]`).onclick=()=>x.fn(data(),f,close));
  if(o.after)o.after(f,close);
+ initial=snap();
  if(!matchMedia('(max-width:760px)').matches)setTimeout(()=>{const i=f.querySelector('.mb input[type=text],.mb input:not([type]),.mb input[inputmode]');i&&i.focus()},60);
  return{close,f}}
 function ask(msg,okL='بەڵێ'){return new Promise(res=>{let done=false;const m=modal({title:'دڵنیابوونەوە',body:`<div style="display:flex;gap:12px;align-items:center"><span style="color:var(--bad)">${ic('alert')}</span><div>${msg}</div></div>`,saveLabel:okL,save:()=>{done=true;res(true)}});
@@ -594,7 +597,8 @@ const dlist=(id,a)=>`<datalist id="${id}">${a.map(x=>`<option value="${esc(x.nam
 const inp=(n,v='',a='')=>`<input name="${n}" value="${esc(v)}" ${a}>`;
 const numI=(n,v='')=>`<input name="${n}" inputmode="decimal" value="${v===''||v==null?'':v}" placeholder="0">`;
 const dateI=(v)=>`<input type="date" name="date" value="${v||today()}">`;
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=[...document.querySelectorAll('.ov')].pop();o&&o.remove()}});
+const closeTop=()=>{const o=[...document.querySelectorAll('.ov')].pop();if(!o)return false;o._try?o._try():o.remove();return true};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTop()});
 
 /* ================= فۆرمەکان ================= */
 function liveCalc(f){const E=f.elements,u=()=>{const c=E.cur.value,t=r2(num(E.tons.value)*num(E.price.value),c);f.querySelector('#c-tot').textContent=fm(t,c);const rem=t-num(E.paid.value);const el=f.querySelector('#c-rem');el.textContent=fm(rem,c);el.style.color=rem>0.004?'var(--bad)':'var(--ok)'};
@@ -605,13 +609,14 @@ function tradeForm(kind,id,pre={}){if(!guard())return;
  const save=d=>{if(!guard())return null;
   if(!d.party)return err(isS?'ناوی کڕیار بنووسە':'ناوی دابینکەر بنووسە');
   const tons=num(d.tons),price=num(d.price),paid=num(d.paid);
+  if(!d.driver)return err('ناوی سایەق بنووسە');
   if(tons<=0)return err('بڕی تۆن بنووسە');if(price<=0)return err('نرخی تۆن بنووسە');if(paid<0)return err('پارەی دراو نابێت کەمتر لە سفر بێت');
   const total=r2(tons*price,d.cur);if(paid>total+0.001)return err(isS?'پارەی وەرگیراو لە کۆی گشتی زیاترە':'پارەی دراو لە کۆی گشتی زیاترە');
   const p=foc(pcol,d.party),b=d.brand?foc('brands',d.brand):null;
   const r=Object.assign(old||{id:uid(),no:++db.seq[isS?'sale':'pur']},{date:d.date||today(),[pk]:p.id,brandId:b?b.id:'',tons,price,cur:d.cur,paid:r2(paid,d.cur),driver:d.driver||'',note:d.note||'',t:Date.now()});
   upsert(db[col],r);commit(old?'گۆڕانکارییەکە پاشەکەوت کرا':isS?'فرۆشتنەکە تۆمار کرا':'کڕینەکە تۆمار کرا');return r};
  modal({title:old?`دەستکاریی ${isS?'فرۆشتن':'کڕین'} #${old.no}`:isS?'فرۆشتنی نوێ':'کڕینی نوێ',
-  body:`${dlist('dl-p',db[pcol])}${dlist('dl-b',db.brands)}<div class="fg two">
+  body:`${dlist('dl-p',db[pcol])}${dlist('dl-b',db.brands)}${drvList()}<div class="fg two">
   ${fld('بەروار',dateI(s.date))}
   ${fld(isS?'کڕیار':'دابینکەر',inp('party',s[pk]?nm(db[pcol],s[pk]):'',`list="dl-p" placeholder="${isS?'ناوی کڕیار':'ناوی دابینکەر'}"`))}
   ${fld('براندی چیمەنتۆ',inp('brand',s.brandId?nm(db.brands,s.brandId):'','list="dl-b" placeholder="ناوی براند"'))}
@@ -622,10 +627,11 @@ function tradeForm(kind,id,pre={}){if(!guard())return;
   <div class="fg two">
   ${fld(isS?'پارەی وەرگیراو':'پارەی دراو',`<div class="row">${numI('paid',s.paid)}<button type="button" class="btn sm" id="b-all">هەمووی</button></div>`)}
   ${fld('ماوە (قەرز)',`<div class="calc" style="margin:0;min-height:40px;padding:6px 12px"><b id="c-rem" class="num">0</b></div>`)}
-  ${fld('سایەق / ژمارەی ئۆتۆمبێل',inp('driver',s.driver,'placeholder="ئارەزوومەندانە"'))}
+  ${fld('سایەق / ژمارەی ئۆتۆمبێل <b style="color:var(--bad)">*</b>',inp('driver',s.driver,'list="dl-dr" placeholder="ناوی سایەق"'))}
   ${fld('تێبینی',inp('note',s.note))}</div>`,
   after:f=>liveCalc(f),save,
   extra:[{label:'پاشەکەوت و وەسڵ',icon:'print',cls:'gold',fn:(d,f,close)=>{const r=save(d);if(r){close();docOf(isS?'sale':'pur',r.id)}}}]})}
+function drvList(){const n=new Set(db.drivers.map(x=>x.name));for(const r of [...db.sales,...db.purchases])if(r.driver)n.add(r.driver);return `<datalist id="dl-dr">${[...n].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
 const saleForm=(id,pre)=>tradeForm('sale',id,pre),purForm=(id,pre)=>tradeForm('pur',id,pre);
 
 function payForm(id,pre={}){if(!guard())return;
@@ -945,7 +951,7 @@ function render(){const S=db.settings,cur=page==='party'&&arg?NAVOF[arg.pt]:page
  $('#who-n').textContent=me;$('#who-r').textContent=isAdmin()?'بەڕێوەبەر':'بینەر (تەنها بینین)';paintSync();
  paintBnav();refresh=()=>{};$('#main').innerHTML=(P[page]||P.dash)();refresh()}
 function go(p,a){page=p;arg=a||null;document.body.classList.remove('nav-open');try{history.pushState({p,a:arg},'')}catch(e){}render();window.scrollTo(0,0)}
-window.addEventListener('popstate',e=>{const o=document.querySelectorAll('.ov');if(o.length){o.forEach(x=>x.remove());try{history.pushState({p:page,a:arg},'')}catch(_){}return}if(e.state&&me){page=e.state.p;arg=e.state.a;render()}});
+window.addEventListener('popstate',e=>{if(document.querySelector('.ov')){closeTop();try{history.pushState({p:page,a:arg},'')}catch(_){}return}if(e.state&&me){page=e.state.p;arg=e.state.a;render()}});
 /* ================= ئۆنلاین: Supabase + هاوکاتکردن ================= */
 const CFG=window.YADGAR_CONFIG||null;let sb=null;
 const sync={rev:+(localStorage.getItem('yd_rev')||0),dirty:localStorage.getItem('yd_dirty')==='1',busy:false,force:localStorage.getItem('yd_force')==='1',ver:0,state:'idle',last:+(localStorage.getItem('yd_last')||0),timer:null};
@@ -997,7 +1003,7 @@ function showLogin(){const S=db.settings,L=$('#login');
  $('#lf').onsubmit=async e=>{e.preventDefault();if(!navigator.onLine)return toast('بۆ یەکەم چوونەژوورەوە ئینتەرنێت پێویستە','bad');
   const d=new FormData(e.target),u=latin(d.get('u')).toLowerCase(),p=latin(d.get('p'));if(!u||!p)return toast('ناو و وشەی نهێنی بنووسە','bad');
   const b=$('#lb');b.disabled=true;b.textContent='چاوەڕێ بکە...';
-  try{const{data,error}=await sb.auth.signInWithPassword({email:loginEmail(u),password:p});
+  try{const{data,error}=await Promise.race([sb.auth.signInWithPassword({email:loginEmail(u),password:p}),new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),15000))]);
    if(error)throw error;
    const{data:r,error:e2}=await sb.from('yadgar_roles').select('role').eq('user_id',data.user.id).maybeSingle();if(e2)throw e2;
    if(!r){await sb.auth.signOut();throw{message:'norole'}}
@@ -1017,10 +1023,11 @@ function showSetup(){const L=$('#login');L.innerHTML=`<div class="lbox"><div cla
  await load();
  if(!CFG||!CFG.url||!CFG.key||!window.supabase)return showSetup();
  sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'yd_auth'}});
- let session=null;try{session=(await sb.auth.getSession()).data.session}catch(e){}
+ const tmo=(p,ms)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),ms))]);
+ let session=null,stuck=false;try{session=(await tmo(sb.auth.getSession(),4000)).data.session}catch(e){stuck=true}
  const cached=localStorage.getItem('yd_me');
- if(role&&cached&&(session||(!navigator.onLine&&localStorage.getItem('yd_auth')))){me=cached;try{history.replaceState({p:'dash',a:null},'')}catch(_){}render();startSync();pull()}
- else showLogin();
+ if(role&&cached&&(session||((stuck||!navigator.onLine)&&localStorage.getItem('yd_auth')))){me=cached;try{history.replaceState({p:'dash',a:null},'')}catch(_){}render();startSync();if(stuck){setSync('off');toast('پەیوەندی بە سێرڤەرەوە نییە — داتای سەر ئەم ئامێرە پیشان دەدرێت','bad')}else pull()}
+ else{showLogin();if(stuck)toast('پەیوەندی بە سێرڤەرەوە نییە — ئینتەرنێت بپشکنە','bad')}
  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'&&me){me=null;role='';localStorage.removeItem('yd_role');showLogin()}});
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 })();
